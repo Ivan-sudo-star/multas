@@ -1644,16 +1644,72 @@ function notaPartidoHtml(ev){
   return `<div class="inl"><input type="text" id="np-${esc(ev.id)}" maxlength="300" placeholder="¿Qué funcionó y qué no? (para la vuelta)"><button type="button" class="btn small ghost" data-notapartido="${esc(ev.id)}">📝 Guardar</button></div>`;
 }
 // Pizarra de jugadas, por pasos. Cada paso guarda dónde está cada ficha y las flechas de lo que pasa en él.
-const PZ={modo:"mover", pasos:null, i:0, arrastra:null, trazo:null, abierta:null, anim:null, imgs:{}, imgsGuardadas:new Set(), fondo:true};
+const PZ={modo:"mover", pasos:null, i:0, arrastra:null, trazo:null, abierta:null, anim:null, imgs:{}, imgsGuardadas:new Set(), fondo:true, pista:null, ini:""};
 const PZ_IMGEL=new Map();
 const pzCur=()=>PZ.pasos[PZ.i];
 // Tipos de trazo: mov = movimiento, bloq = bloqueo, pase, mano = mano a mano, opc = opción (no se ejecuta al pasar de paso)
 const PZ_KIND={dibujar:"mov", bloqueo:"bloq", pase:"pase", mano:"mano", tiro:"tiro", opcion:"opc"};
 const pzBalon=k=>k==="pase"||k==="mano"||k==="tiro";
-const PZ_ARO=[0.5,52/560]; // centro del aro (relativo a la pista)
-let PZ_DEF="#29297a";
-function pzInicial(){ return {fichas:[...[0.5,0.15,0.85,0.25,0.75].map((x,i)=>({t:"a",n:i+1,x,y:[0.55,0.25,0.25,0.75,0.75][i]})), ...[0.5,0.3,0.7,0.35,0.65].map((x,i)=>({t:"d",n:i+1,x,y:[0.42,0.3,0.3,0.62,0.62][i]})), {t:"b",n:0,x:0.53,y:0.6}], trazos:[]}; }
-function pzInit(){ if(!PZ.pasos){ PZ.pasos=[pzInicial()]; PZ.i=0; } pzDraw(); }
+let PZ_DEF="#29297a", PZ_ATQ="#f03c02";
+// Pistas: media (sin fuera), saque (media pista con fuera, para saques de banda y de fondo) y entera (contraataques).
+// Medidas en píxeles de pista (40 px = 1 m): 600 de ancho, 560 de fondo la media pista y 1120 la entera. ox/oy: lo que hay de fuera.
+const PZ_PISTAS={media:{W:600,H:560,ox:0,oy:0,L:560}, saque:{W:696,H:608,ox:48,oy:48,L:560}, entera:{W:660,H:1180,ox:30,oy:30,L:1120}};
+const pzP=p=>PZ_PISTAS[p]||PZ_PISTAS.media;
+const pzPistaDe=tipo=>tipo==="contra"?"entera":(tipo==="banda"||tipo==="fondo")?"saque":"media";
+const pzRel=(p,x,y)=>{ const P=pzP(p); return [+((P.ox+x)/P.W).toFixed(3), +((P.oy+y)/P.H).toFixed(3)]; };
+const pzAros=p=>(pzP(p).L>560?[52,pzP(p).L-52]:[52]).map(y=>pzRel(p,300,y));
+function pzAro(p,x,y,c){ const d=a=>Math.hypot((a[0]-x)*c.width,(a[1]-y)*c.height); return pzAros(p).reduce((a,b)=>d(b)<d(a)?b:a); }
+// Colocación inicial según el tipo de jugada (en píxeles de pista)
+const PZ_INI={
+  normal:{a:[[300,308],[90,140],[510,140],[150,420],[450,420]], d:[[300,235],[180,168],[420,168],[210,347],[390,347]], b:[318,336]},
+  contra:{a:[[300,820],[90,700],[510,700],[190,960],[410,1000]], d:[[300,600],[140,470],[460,470],[240,260],[360,220]], b:[324,840]},
+  fondo:{a:[[230,-24],[200,150],[400,150],[200,260],[400,260]], d:[[230,32],[215,110],[385,110],[215,220],[385,220]], b:[254,-24]},
+  banda:{a:[[-24,380],[110,300],[300,220],[300,430],[480,260]], d:[[24,380],[130,260],[300,180],[300,390],[470,220]], b:[-24,404]}};
+function pzInicial(pista="media",tipo){ const I=PZ_INI[tipo==="contra"&&pista==="entera"?"contra":(tipo==="fondo"||tipo==="banda")&&pista==="saque"?tipo:"normal"];
+  const r=(x,y)=>{ const [a,b]=pzRel(pista,x,y); return {x:a,y:b}; };
+  return {fichas:[...I.a.map((q,i)=>({t:"a",n:i+1,...r(...q)})), ...I.d.map((q,i)=>({t:"d",n:i+1,...r(...q)})), {t:"b",n:0,...r(...I.b)}], trazos:[]}; }
+function pzInit(){ if(!PZ.pasos){ const tipo=$("#pzTipo")?.value||"ataque"; PZ.pista=PZ.pista||pzPistaDe(tipo); PZ.pasos=[pzInicial(PZ.pista,tipo)]; PZ.i=0; PZ.ini=JSON.stringify(PZ.pasos); } pzDraw(); pzPistaBtns(); }
+const pzVirgen=()=>!PZ.pasos||JSON.stringify(PZ.pasos)===PZ.ini;
+function pzPistaBtns(){ document.querySelectorAll("[data-pzpista]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.pzpista===PZ.pista));
+  $("#pzCanvas")?.setAttribute("aria-label",{saque:"Media pista con fuera, para saques",entera:"Pista entera de baloncesto"}[PZ.pista]||"Media pista de baloncesto"); }
+// Cambiar de pista: si no se ha tocado nada, se recoloca según el tipo; si no, cada ficha y flecha se queda en su sitio de la pista
+function pzCambiarPista(p){ if(PZ.anim) pzPlay();
+  if(pzVirgen()){ PZ.pista=p; PZ.pasos=null; pzInit(); return; }
+  if(p===PZ.pista) return; const A=pzP(PZ.pista),B=pzP(p);
+  const cx=v=>Math.min(1,Math.max(0,+((v*A.W-A.ox+B.ox)/B.W).toFixed(3))), cy=v=>Math.min(1,Math.max(0,+((v*A.H-A.oy+B.oy)/B.H).toFixed(3)));
+  PZ.pasos.forEach(st=>{ st.fichas.forEach(f=>{ f.x=cx(f.x); f.y=cy(f.y); }); st.trazos.forEach(t=>{ t.p=t.p.map((v,i)=>i%2?cy(v):cx(v)); }); });
+  PZ.pista=p; pzDraw(); pzPistaBtns(); }
+// Escudo del equipo, para el centro de la pista
+const PZ_ESC={src:"",img:null};
+function pzEscudo(){ const src=S.aj?.escudo||""; if(!src) return null;
+  if(PZ_ESC.src!==src){ PZ_ESC.src=src; const im=new Image(); im.onload=()=>{ if(!PZ.anim) pzDraw(); renderJugadas(); }; im.src=src; PZ_ESC.img=im; }
+  const e=PZ_ESC.img; return e.complete&&e.naturalWidth?e:null; }
+// Dibuja la pista con el estilo del club: parqué, zona y fuera con el color del equipo, líneas blancas y el escudo en el centro
+function pzPistaDibujo(g,pista){ const P=pzP(pista), L=P.L, ent=L>560;
+  g.save(); g.setLineDash([]); g.globalAlpha=1;
+  g.fillStyle=PZ_ATQ; g.fillRect(0,0,P.W,P.H);
+  g.translate(P.ox,P.oy);
+  const fy=ent?L-4:L; g.fillStyle="#e3bb85"; g.fillRect(4,4,592,fy-4);
+  for(let x=4,k=0;x<596;x+=23,k++){ g.fillStyle=["rgba(150,90,30,.10)","rgba(255,255,255,.08)","rgba(150,90,30,.04)","rgba(120,70,20,.08)"][(k*7)%4]; g.fillRect(x,4,23,fy-4);
+    g.fillStyle="rgba(110,60,20,.16)"; g.fillRect(x,4,1,fy-4); for(let y=4+((k*137)%180);y<fy;y+=180+((k*53)%90)) g.fillRect(x,y,23,1); }
+  const fondoAro=()=>{ g.globalAlpha=.82; g.fillStyle=PZ_ATQ; g.fillRect(204,4,192,232); g.globalAlpha=1;
+    g.beginPath(); g.rect(204,4,192,232); g.stroke();
+    g.beginPath(); g.arc(300,236,72,0,Math.PI); g.stroke();
+    g.save(); g.setLineDash([12,10]); g.beginPath(); g.arc(300,236,72,Math.PI,0); g.stroke(); g.restore();
+    g.beginPath(); g.moveTo(40,4); g.lineTo(40,120); g.arc(300,52,262,Math.PI-0.34,0.34,true); g.lineTo(560,4); g.stroke();
+    g.beginPath(); g.arc(300,52,14,0,2*Math.PI); g.stroke(); g.lineWidth=5; g.beginPath(); g.moveTo(264,36); g.lineTo(336,36); g.stroke(); g.lineWidth=3; };
+  g.strokeStyle="#fff"; g.lineWidth=3; g.lineCap="butt";
+  g.strokeRect(4,4,592,(ent?L-4:L-4)-4);
+  fondoAro();
+  if(ent){ g.save(); g.translate(0,L); g.scale(1,-1); fondoAro(); g.restore();
+    g.beginPath(); g.moveTo(4,560); g.lineTo(596,560); g.stroke(); g.beginPath(); g.arc(300,560,72,0,2*Math.PI); g.stroke(); }
+  else { g.beginPath(); g.arc(300,L-4,72,Math.PI,0); g.stroke(); }
+  const esc=pzEscudo(); if(esc){ const s=ent?118:58, k=Math.min(s/esc.naturalWidth,s/esc.naturalHeight), w=esc.naturalWidth*k, h=esc.naturalHeight*k, cy=ent?560:L-4-36;
+    g.drawImage(esc,300-w/2,cy-h/2,w,h); }
+  g.restore();
+  // Nombre del equipo en el fuera, a los lados (pistas con fuera)
+  const nom=(S.aj?.nombre||"").toUpperCase(); if(P.ox>=30 && nom){ g.save(); g.fillStyle="rgba(255,255,255,.92)"; g.font=`800 ${P.ox>=40?20:15}px Inter, sans-serif`; g.textAlign="center"; g.textBaseline="middle";
+    const my=P.oy+L/2; g.translate(P.ox/2,my); g.rotate(-Math.PI/2); g.fillText(nom,0,0); g.rotate(Math.PI/2); g.translate(P.W-P.ox,0); g.rotate(Math.PI/2); g.fillText(nom,0,0); g.restore(); } }
 const pzCopia=st=>({fichas:st.fichas.map(f=>({...f})), trazos:st.trazos.map(t=>({k:t.k||"mov", p:[...t.p]})), ...(st.img?{img:st.img}:{})});
 // Fotos de los pasos (se guardan aparte, en jugadas/{id}/imgs)
 function pzImgEl(id){ const src=PZ.imgs[id]; if(!src) return null; let e=PZ_IMGEL.get(id); if(!e||e.src!==src){ e=new Image(); e.onload=()=>{ if(!PZ.anim) pzDraw(); }; e.src=src; PZ_IMGEL.set(id,e); } return e.complete&&e.naturalWidth?e:null; }
@@ -1670,25 +1726,19 @@ function pzCadena(st,f,c){ let t=st.trazos.find(u=>{ const p=pzPadre(st,u,c); re
   const pts=[...t.p], vistos=new Set([t]);
   for(;;){ const sig=st.trazos.find(u=>!vistos.has(u)&&pzPadre(st,u,c)?.t===t); if(!sig) break; vistos.add(sig); pts.push(...sig.p.slice(2)); t=sig; }
   return pts; }
-function pzDraw(st,cv){
-  const main=!cv; const c=cv||$("#pzCanvas"); if(!c||(main&&!PZ.pasos)) return; st=st||pzCur(); const g=c.getContext("2d"); const W=c.width,H=c.height;
-  const css=getComputedStyle(document.documentElement); const lin=css.getPropertyValue("--muted").trim()||"#888"; const ink=css.getPropertyValue("--ink").trim()||"#17173d";
-  g.setLineDash([]); g.globalAlpha=1; PZ_DEF=css.getPropertyValue("--pz-def").trim()||"#29297a";
-  g.clearRect(0,0,W,H); g.fillStyle=css.getPropertyValue("--orange-soft").trim()||"#fde7de"; g.fillRect(0,0,W,H);
+function pzDraw(st,cv,pz){
+  const main=!cv; const c=cv||$("#pzCanvas"); if(!c||(main&&!PZ.pasos)) return; st=st||pzCur(); const g=c.getContext("2d");
+  const pista=pz||(main?PZ.pista:"media")||"media", P=pzP(pista); if(c.width!==P.W||c.height!==P.H){ c.width=P.W; c.height=P.H; } const W=c.width,H=c.height;
+  const ink="#1d1d3f", col=S.aj?.colores||{}, cp=hexRgb(col.p), ca=hexRgb(col.a);
+  g.setLineDash([]); g.globalAlpha=1; PZ_DEF=cp?rgbHex(legible(cp)):"#29297a"; PZ_ATQ=ca?rgbHex(ca):"#f03c02";
+  g.clearRect(0,0,W,H); pzPistaDibujo(g,pista);
   const fimg=main&&PZ.fondo&&PZ.pasos[PZ.i]?.img?pzImgEl(PZ.pasos[PZ.i].img):null;
   if(fimg){ const k=Math.min(W/fimg.naturalWidth,H/fimg.naturalHeight), iw=fimg.naturalWidth*k, ih=fimg.naturalHeight*k; g.globalAlpha=0.5; g.drawImage(fimg,(W-iw)/2,(H-ih)/2,iw,ih); g.globalAlpha=1; }
-  g.strokeStyle=lin; g.lineWidth=2;
-  g.strokeRect(4,4,W-8,H-8);
-  g.strokeRect(W/2-96,4,192,232);
-  g.beginPath(); g.arc(W/2,236,72,0,Math.PI); g.stroke();
-  g.beginPath(); g.moveTo(40,4); g.lineTo(40,120); g.arc(W/2,52,262,Math.PI-0.34,0.34,true); g.lineTo(W-40,4); g.stroke();
-  g.beginPath(); g.arc(W/2,52,14,0,2*Math.PI); g.stroke(); g.beginPath(); g.moveTo(W/2-36,36); g.lineTo(W/2+36,36); g.stroke();
-  g.beginPath(); g.arc(W/2,H-4,72,Math.PI,0); g.stroke();
   let nOpc=0;
   const flecha=(t)=>{ const pts=t.p; if(pts.length<4) return; const k=t.k||"mov", opc=k==="opc";
     g.save(); if(opc){ g.strokeStyle=g.fillStyle="#2a6fdb"; g.lineWidth=3; g.globalAlpha=0.85; }
-    if(k==="tiro"){ // tiro: línea naranja gruesa hasta el aro, aro marcado y etiqueta «TIRO»
-      const ax=PZ_ARO[0]*W, ay=PZ_ARO[1]*H, x0=pts[0]*W, y0=pts[1]*H; g.strokeStyle=g.fillStyle="#f03c02"; g.lineWidth=5;
+    if(k==="tiro"){ // tiro: línea gruesa hasta el aro, aro marcado y etiqueta «TIRO»
+      const ax=pts[pts.length-2]*W, ay=pts[pts.length-1]*H, x0=pts[0]*W, y0=pts[1]*H; g.strokeStyle=g.fillStyle="#c8102e"; g.lineWidth=5;
       g.beginPath(); g.moveTo(x0,y0); g.lineTo(ax,ay); g.stroke();
       g.lineWidth=4; g.beginPath(); g.arc(ax,ay,20,0,2*Math.PI); g.stroke();
       g.font="800 15px Inter, sans-serif"; const w=g.measureText("TIRO").width+16, lx=ax+(x0<ax?-1:1)*(20+w/2+6);
@@ -1703,7 +1753,7 @@ function pzDraw(st,cv){
       [-6,6].forEach(o=>{ const cx=mx+o*Math.cos(b), cy=my+o*Math.sin(b); g.beginPath(); g.moveTo(cx-13*px,cy-13*py); g.lineTo(cx+13*px,cy+13*py); g.stroke(); }); }
     g.beginPath(); g.moveTo(x2,y2); g.lineTo(x2-14*Math.cos(a-0.4),y2-14*Math.sin(a-0.4)); g.lineTo(x2-14*Math.cos(a+0.4),y2-14*Math.sin(a+0.4)); g.closePath(); g.fill();
     if(opc){ // etiqueta A, B, C… (o «Tiro» si acaba en el aro)
-      const tiro=Math.hypot(x2-W/2,y2-52)<45; const txt=tiro?"Tiro":String.fromCharCode(65+(nOpc++)%26);
+      const tiro=pzAros(pista).some(a=>Math.hypot(x2-a[0]*W,y2-a[1]*H)<45); const txt=tiro?"Tiro":String.fromCharCode(65+(nOpc++)%26);
       const lx=tiro?x2+18*Math.cos(a):pts[0]*W+(x2-pts[0]*W)*0.62, ly=tiro?y2+18*Math.sin(a):pts[1]*H+(y2-pts[1]*H)*0.62; g.globalAlpha=1; g.font="800 15px Inter, sans-serif"; const w=Math.max(22,g.measureText(txt).width+12);
       g.fillStyle="#2a6fdb"; g.beginPath(); g.roundRect?g.roundRect(lx-w/2,ly-11,w,22,11):g.rect(lx-w/2,ly-11,w,22); g.fill();
       g.fillStyle="#fff"; g.textAlign="center"; g.textBaseline="middle"; g.fillText(txt,lx,ly+1); }
@@ -1722,16 +1772,33 @@ function pzDraw(st,cv){
   const pl=$("#pzPlay"); if(pl){ pl.textContent=PZ.anim?"⏹ Parar":"▶️ Reproducir"; pl.disabled=PZ.pasos.length<2 && !PZ.anim; }
 }
 function pzFicha(g,f,W,H){ const x=f.x*W,y=f.y*H; g.lineWidth=3; g.setLineDash([]);
-  if(f.t==="a"){ g.fillStyle="#f03c02"; g.beginPath(); g.arc(x,y,22,0,2*Math.PI); g.fill(); g.fillStyle="#fff"; g.font="800 24px Inter, sans-serif"; g.textAlign="center"; g.textBaseline="middle"; g.fillText(f.n,x,y+1); }
+  if(f.t==="a"){ g.fillStyle=PZ_ATQ; g.strokeStyle="#fff"; g.beginPath(); g.arc(x,y,22,0,2*Math.PI); g.fill(); g.stroke(); g.fillStyle="#fff"; g.font="800 24px Inter, sans-serif"; g.textAlign="center"; g.textBaseline="middle"; g.fillText(f.n,x,y+1); }
   else if(f.t==="b"){ g.fillStyle="#f5a623"; g.strokeStyle="#5a3200"; g.lineWidth=2; g.beginPath(); g.arc(x,y,11,0,2*Math.PI); g.fill(); g.stroke(); g.beginPath(); g.moveTo(x-11,y); g.lineTo(x+11,y); g.moveTo(x,y-11); g.lineTo(x,y+11); g.stroke(); }
-  else { g.strokeStyle=PZ_DEF; g.lineWidth=5; g.beginPath(); g.moveTo(x-15,y-15); g.lineTo(x+15,y+15); g.moveTo(x+15,y-15); g.lineTo(x-15,y+15); g.stroke(); } }
+  else { g.lineCap="round"; [["#fff",11],[PZ_DEF,5]].forEach(([c,w])=>{ g.strokeStyle=c; g.lineWidth=w; g.beginPath(); g.moveTo(x-15,y-15); g.lineTo(x+15,y+15); g.moveTo(x+15,y-15); g.lineTo(x-15,y+15); g.stroke(); }); } }
 // Quien lleva el balón (si no hay pase, el balón va con él)
 function pzPortador(st,c){ const b=st.fichas.find(f=>f.t==="b"); if(!b||st.trazos.some(t=>pzBalon(t.k)&&pzDueno(st,t,c)===b)) return null;
   let best=null,d=40; st.fichas.forEach(f=>{ if(f.t!=="a") return; const dd=Math.hypot((f.x-b.x)*c.width,(f.y-b.y)*c.height); if(dd<d){ d=dd; best=f; } }); return best?{b,f:best}:null; }
+// Mano a mano: el que lleva el balón va botando hasta el compañero, se lo da en la mano y se queda allí (bloqueando);
+// el compañero viene a buscarlo, lo recoge al lado del pasador y sale con el balón por detrás de él.
+function pzManos(st,c){ const W=c.width,H=c.height, out=[], cl=(v,m)=>Math.min(1,Math.max(0,+(v/m).toFixed(3)));
+  st.trazos.forEach(t=>{ if(t.k!=="mano"||t.p.length<4) return; const b=pzDueno(st,t,c); if(!b||b.t!=="b") return;
+    const cerca=(x,y,lim,no)=>{ let best=null,d=lim; st.fichas.forEach(f=>{ if(f.t!=="a"||f===no) return; const dd=Math.hypot((f.x-x)*W,(f.y-y)*H); if(dd<d){ d=dd; best=f; } }); return best; };
+    const g=cerca(b.x,b.y,45)||cerca(t.p[0],t.p[1],45); if(!g) return;
+    const n=t.p.length, ex=t.p[n-2], ey=t.p[n-1], r=cerca(ex,ey,60,g), off=[b.x-g.x,b.y-g.y];
+    if(!r){ out.push({g,r:null,b,off,M:[ex,ey]}); return; }
+    const Rx=r.x*W, Ry=r.y*H; let ux=g.x*W-Rx, uy=g.y*H-Ry; const d=Math.hypot(ux,uy)||1; ux/=d; uy/=d;
+    const Mx=Rx+ux*Math.min(d*0.5,30), My=Ry+uy*Math.min(d*0.5,30); let px=-uy, py=ux;
+    if((W/2-Mx)*px+(H/2-My)*py<0){ px=-px; py=-py; } // el compañero pasa por el lado de dentro de la pista
+    out.push({g,r,b,off, M:[cl(Mx,W),cl(My,H)], S:[cl(Mx+px*32,W),cl(My+py*32,H)], R2:[cl(Mx+ux*85+px*32,W),cl(My+uy*85+py*32,H)]}); });
+  return out; }
 // Nuevo paso: las fichas con flecha ya aparecen donde acaba su flecha
 function pzNuevoPaso(){ const c=$("#pzCanvas"); const st=pzCur(); const nx=pzCopia(st); nx.trazos=[]; delete nx.img;
   st.fichas.forEach((f,j)=>{ const r=pzCadena(st,f,c); if(!r) return; nx.fichas[j].x=r[r.length-2]; nx.fichas[j].y=r[r.length-1]; });
   const po=pzPortador(st,c); if(po){ const nf=nx.fichas[st.fichas.indexOf(po.f)], nb=nx.fichas[st.fichas.indexOf(po.b)]; nb.x=Math.min(1,Math.max(0,po.b.x+nf.x-po.f.x)); nb.y=Math.min(1,Math.max(0,po.b.y+nf.y-po.f.y)); }
+  pzManos(st,c).forEach(m=>{ const j=o=>st.fichas.indexOf(o), G=nx.fichas[j(m.g)], B=nx.fichas[j(m.b)]; let con=G;
+    if(!pzCadena(st,m.g,c)){ G.x=m.M[0]; G.y=m.M[1]; }
+    if(m.r){ const R=nx.fichas[j(m.r)]; if(!pzCadena(st,m.r,c)){ R.x=m.R2[0]; R.y=m.R2[1]; } con=R; }
+    B.x=Math.min(1,Math.max(0,+(con.x+m.off[0]).toFixed(3))); B.y=Math.min(1,Math.max(0,+(con.y+m.off[1]).toFixed(3))); });
   PZ.pasos.splice(PZ.i+1,0,nx); PZ.i++; pzDraw(); }
 // Reproducir: cada ficha recorre su flecha (o va en línea recta) hasta el siguiente paso
 function pzRuta(a,b,f0,f1,c){ const r=pzCadena(a,f0,c); const fin=[f1.x,f1.y];
@@ -1750,6 +1817,12 @@ function pzPlay(){ if(PZ.anim){ cancelAnimationFrame(PZ.anim.raf); PZ.anim=null;
       const st={fichas:a.fichas.map((f,j)=>{ const f1=b.fichas[j]||f; const [x,y]=pzEnRuta(pzRuta(a,b,f,f1,c),e); return {...f,x,y}; }), trazos:[]};
       if(po){ const jf=a.fichas.indexOf(po.f), jb=a.fichas.indexOf(po.b), bf=b.fichas[jb];
         if(bf && Math.hypot((bf.x-(po.b.x+b.fichas[jf].x-po.f.x))*c.width,(bf.y-(po.b.y+b.fichas[jf].y-po.f.y))*c.height)<30){ st.fichas[jb].x=po.b.x+st.fichas[jf].x-po.f.x; st.fichas[jb].y=po.b.y+st.fichas[jf].y-po.f.y; } }
+      // Mano a mano: primero se juntan, a mitad se dan el balón y luego sale el compañero con él
+      pzManos(a,c).forEach(m=>{ const j=o=>a.fichas.indexOf(o), jg=j(m.g), jb=j(m.b), jr=m.r?j(m.r):-1, u1=Math.min(1,e*2), u2=Math.max(0,e*2-1);
+        const ok=(f,q)=>f&&Math.hypot((f.x-q[0])*c.width,(f.y-q[1])*c.height)<40, lerp=(p,q,u)=>[p[0]+(q[0]-p[0])*u,p[1]+(q[1]-p[1])*u];
+        if(!pzCadena(a,m.g,c)&&ok(b.fichas[jg],m.M)){ [st.fichas[jg].x,st.fichas[jg].y]=lerp([m.g.x,m.g.y],m.M,u1); }
+        if(jr>=0&&!pzCadena(a,m.r,c)&&ok(b.fichas[jr],m.R2)){ [st.fichas[jr].x,st.fichas[jr].y]=u2>0?lerp(m.S,m.R2,u2):lerp([m.r.x,m.r.y],m.S,u1); }
+        const con=st.fichas[jr>=0&&e>=0.5?jr:jg]; st.fichas[jb].x=con.x+m.off[0]; st.fichas[jb].y=con.y+m.off[1]; });
       pzDraw(st); if(u>=1){ k++; t0=ts; } }
     PZ.anim.raf=requestAnimationFrame(tick); };
   PZ.anim.raf=requestAnimationFrame(tick); pzDraw(); }
@@ -1759,15 +1832,15 @@ function pzPos(e){ const c=$("#pzCanvas"), r=c.getBoundingClientRect(); return {
     if(PZ.modo==="mover"){ const fs=pzCur().fichas; PZ.arrastra=[...fs.filter(f=>f.t==="b"),...fs.filter(f=>f.t!=="b").reverse()].find(f=>Math.hypot((f.x-p.x)*c.width,(f.y-p.y)*c.height)<(f.t==="b"?22:30))||null; }
     else PZ.trazo={k:PZ_KIND[PZ.modo]||"mov", p:[+p.x.toFixed(3),+p.y.toFixed(3)]}; });
   c.addEventListener("pointermove",e=>{ const p=pzPos(e); if(PZ.arrastra){ PZ.arrastra.x=p.x; PZ.arrastra.y=p.y; pzDraw(); } else if(PZ.trazo){ const q=PZ.trazo.p, n=q.length; if(Math.hypot((q[n-2]-p.x)*c.width,(q[n-1]-p.y)*c.height)>8){ q.push(+p.x.toFixed(3),+p.y.toFixed(3)); pzDraw(); } } });
-  const fin=()=>{ if(PZ.trazo && PZ.trazo.p.length>=4){ if(PZ.trazo.k==="tiro"){ const q=PZ.trazo.p; PZ.trazo.p=[q[0],q[1],PZ_ARO[0],+PZ_ARO[1].toFixed(3)]; } else if(pzBalon(PZ.trazo.k)){ const q=PZ.trazo.p; PZ.trazo.p=[q[0],q[1],q[q.length-2],q[q.length-1]]; } pzCur().trazos.push(PZ.trazo); } PZ.trazo=null; PZ.arrastra=null; pzDraw(); };
+  const fin=()=>{ if(PZ.trazo && PZ.trazo.p.length>=4){ if(PZ.trazo.k==="tiro"){ const q=PZ.trazo.p, a=pzAro(PZ.pista,q[0],q[1],c); PZ.trazo.p=[q[0],q[1],a[0],a[1]]; } else if(pzBalon(PZ.trazo.k)){ const q=PZ.trazo.p; PZ.trazo.p=[q[0],q[1],q[q.length-2],q[q.length-1]]; } pzCur().trazos.push(PZ.trazo); } PZ.trazo=null; PZ.arrastra=null; pzDraw(); };
   c.addEventListener("pointerup",fin); c.addEventListener("pointercancel",fin);
 })();
 function pzDatos(){ return PZ.pasos.map(st=>({fichas:st.fichas.map(f=>({t:f.t,n:f.n,x:+(+f.x).toFixed(3),y:+(+f.y).toFixed(3)})), trazos:st.trazos.map(t=>({k:t.k||"mov",p:t.p})), ...(st.img&&PZ.imgs[st.img]?{img:st.img}:{})})); }
 function pzCargar(j){ const pasos=j.pasos?.length?j.pasos:[{fichas:j.fichas||[],trazos:(j.trazos||[]).map(x=>({k:"mov",p:x.p}))}];
-  PZ.pasos=pasos.map(st=>{ const c=pzCopia({fichas:st.fichas||[],trazos:st.trazos||[],img:st.img}); if(!c.fichas.some(f=>f.t==="b")) c.fichas.push({t:"b",n:0,x:0.53,y:0.6}); return c; }); PZ.i=0; PZ.abierta={id:j.id,nombre:j.nombre};
+  PZ.pasos=pasos.map(st=>{ const c=pzCopia({fichas:st.fichas||[],trazos:st.trazos||[],img:st.img}); if(!c.fichas.some(f=>f.t==="b")) c.fichas.push({t:"b",n:0,x:0.53,y:0.6}); return c; }); PZ.i=0; PZ.abierta={id:j.id,nombre:j.nombre}; PZ.pista=PZ_PISTAS[j.pista]?j.pista:"media"; PZ.ini="";
   PZ.imgs={}; PZ.imgsGuardadas=new Set();
   if(PZ.pasos.some(p=>p.img)) F.getDocs(F.collection(db,"equipos",TEAM,"jugadas",j.id,"imgs")).then(sn=>{ if(PZ.abierta?.id!==j.id) return; sn.docs.forEach(d=>{ PZ.imgs[d.id]=d.data().data; PZ.imgsGuardadas.add(d.id); }); if(!PZ.anim) pzDraw(); }).catch(e=>console.warn(e)); }
-function pzReset(){ if(PZ.anim) pzPlay(); PZ.pasos=null; PZ.abierta=null; PZ.imgs={}; PZ.imgsGuardadas=new Set(); pzVidCerrar(); }
+function pzReset(){ if(PZ.anim) pzPlay(); PZ.pasos=null; PZ.abierta=null; PZ.pista=null; PZ.ini=""; PZ.imgs={}; PZ.imgsGuardadas=new Set(); pzVidCerrar(); }
 async function pzComprimir(src){
   let w,h,dib; if(src instanceof Blob){ dib=await createImageBitmap(src); w=dib.width; h=dib.height; } else { dib=src; w=src.videoWidth; h=src.videoHeight; }
   if(!w||!h) throw new Error("imagen vacía");
@@ -1789,10 +1862,11 @@ $("#pzVideoIn")?.addEventListener("change",e=>{ const f=e.target.files?.[0]; e.t
   pzVidUrl=URL.createObjectURL(f); const v=$("#pzVideo"); v.src=pzVidUrl; $("#pzVidBox").hidden=false; $("#pzVidBox").scrollIntoView({behavior:"smooth",block:"start"}); });
 $("#pzFondo")?.addEventListener("change",e=>{ PZ.fondo=e.target.checked; pzDraw(); });
 $("#jugBuscar")?.addEventListener("input",()=>renderJugadas());
+$("#pzTipo")?.addEventListener("change",e=>{ if(PZ.pasos) pzCambiarPista(pzPistaDe(e.target.value)); });
 const PZ_TIPOS={ataque:"Ataque",defensa:"Defensa",banda:"Saque de banda",fondo:"Saque de fondo",contra:"Contraataque",otra:"Otra"};
 function renderPizarra(){
   if(!$("#pzCanvas")) return;
-  $("#pzGuardarRow").hidden=!S.canWrite;
+  $("#pzGuardarRow").hidden=!S.canWrite; $("#pzPistaRow").hidden=!S.canWrite; pzPistaBtns();
   $("#pzBorrar").hidden=!PZ.abierta; $("#pzCopiaBtn").hidden=!PZ.abierta;
   $("#pzGuardar").textContent=PZ.abierta?"💾 Guardar cambios":"💾 Guardar";
   $("#pzTitulo").textContent="🧠 "+(PZ.abierta?PZ.abierta.nombre:"Nueva jugada");
@@ -1813,10 +1887,10 @@ function renderJugadas(){
   const q=($("#jugBuscar").value||"").trim().toLowerCase();
   const vis=l.filter(j=>(!S.jugTipo||(j.tipo||"ataque")===S.jugTipo) && (!q||(j.nombre||"").toLowerCase().includes(q)));
   grid.innerHTML = vis.length ? vis.map(j=>{ const n=j.pasos?.length||1;
-    return `<button type="button" class="jug-card" data-pzver="${esc(j.id)}"><canvas width="600" height="560" data-thumb="${esc(j.id)}" aria-hidden="true"></canvas><b>${esc(j.nombre)}</b><span class="mini">${esc(PZ_TIPOS[j.tipo||"ataque"])} · ${n} ${n===1?"paso":"pasos"}${j.fotos?` · 📷 ${j.fotos}`:""}</span></button>`; }).join("")
+    return `<button type="button" class="jug-card" data-pzver="${esc(j.id)}"><canvas width="${pzP(j.pista).W}" height="${pzP(j.pista).H}" data-thumb="${esc(j.id)}" aria-hidden="true"></canvas><b>${esc(j.nombre)}</b><span class="mini">${esc(PZ_TIPOS[j.tipo||"ataque"])} · ${n} ${n===1?"paso":"pasos"}${j.fotos?` · 📷 ${j.fotos}`:""}</span></button>`; }).join("")
     : `<div class="empty"><b>${l.length?"Ninguna coincide":"Todavía no hay jugadas"}</b>${l.length?"Prueba con otro tipo o nombre.":S.canWrite?"Pulsa «Nueva jugada» para crear la primera.":"Cuando el entrenador guarde una, aparecerá aquí."}</div>`;
   grid.querySelectorAll("canvas[data-thumb]").forEach(cv=>{ const j=l.find(x=>x.id===cv.dataset.thumb); if(!j) return;
-    const st=j.pasos?.[0]||{fichas:j.fichas||[],trazos:(j.trazos||[]).map(x=>({k:"mov",p:x.p}))}; try{ pzDraw({fichas:st.fichas||[],trazos:st.trazos||[]},cv); }catch{} });
+    const st=j.pasos?.[0]||{fichas:j.fichas||[],trazos:(j.trazos||[]).map(x=>({k:"mov",p:x.p}))}; try{ pzDraw({fichas:st.fichas||[],trazos:st.trazos||[]},cv,PZ_PISTAS[j.pista]?j.pista:"media"); }catch{} });
 }
 // Idiomas: traducción de los textos fijos de la app (menús, títulos y botones)
 const I18N={
@@ -1877,6 +1951,7 @@ function handleTanda2(t,d){
   if(d.notapartido){ const ev=evById(d.notapartido); const i=document.getElementById("np-"+d.notapartido); const v=(i?.value||"").trim(); if(!v){ toast("Escribe la nota"); return true; }
     i.value=""; i.blur();
     run(()=>F.addDoc(F.collection(db,"equipos",TEAM,"rivales",ev.rival,"notas"),{jugador:"", partido:ev.id, texto:("Tras el partido del "+new Date(ev.fecha+"T12:00").toLocaleDateString(LOC,{day:"numeric",month:"short"})+": "+v).slice(0,500), autor:email(), nombre:myName(), creado:Date.now(), notificada:false}),"Nota guardada en el scouting del rival"); return true; }
+  if(d.pzpista){ pzCambiarPista(d.pzpista); return true; }
   if(d.pzmodo){ PZ.modo=d.pzmodo; document.querySelectorAll("[data-pzmodo]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.pzmodo===PZ.modo)); return true; }
   if(d.colp){ $("#tcColP").value=d.colp; $("#tcColA").value=d.cola; aplicarColores({p:d.colp,a:d.cola}); document.querySelectorAll(".swatch").forEach(b=>b.setAttribute("aria-pressed",b===t)); return true; }
   if(t.id==="tcColSave"){ const c={p:$("#tcColP").value,a:$("#tcColA").value}; run(()=>F.updateDoc(teamRef(),{colores:c}),"Colores guardados para todo el equipo"); return true; }
@@ -1906,7 +1981,7 @@ function handleTanda2(t,d){
   if(t.id==="pzBorrar"){ if(PZ.abierta){ const id=PZ.abierta.id, imgs=[...PZ.imgsGuardadas]; armed(t,"¿Borrar? Toca otra vez",()=>run(async()=>{ for(const i of imgs) await F.deleteDoc(F.doc(db,"equipos",TEAM,"jugadas",id,"imgs",i)).catch(()=>{}); await F.deleteDoc(F.doc(col("jugadas"),id)); },"Jugada borrada").then(()=>{ pzReset(); location.hash="#jugadas"; })); } return true; }
   if(t.id==="pzGuardar"||t.id==="pzCopiaBtn"){ const nombre=$("#pzNombre").value.trim(); if(!nombre){ toast("Ponle un nombre a la jugada"); return true; }
     const copia=t.id==="pzCopiaBtn"||!PZ.abierta; const ant=!copia&&(S.jugadas||[]).find(x=>x.id===PZ.abierta.id);
-    const datos={nombre, tipo:$("#pzTipo").value||"ataque", pasos:pzDatos(), fotos:PZ.pasos.filter(p=>p.img&&PZ.imgs[p.img]).length, autor:ant?.autor||myName(), creado:ant?.creado||Date.now(), editado:Date.now()};
+    const datos={nombre, tipo:$("#pzTipo").value||"ataque", pista:PZ.pista||"media", pasos:pzDatos(), fotos:PZ.pasos.filter(p=>p.img&&PZ.imgs[p.img]).length, autor:ant?.autor||myName(), creado:ant?.creado||Date.now(), editado:Date.now()};
     const n=PZ.pasos.length; t.disabled=true;
     run(async()=>{ let id; if(copia){ id=(await F.addDoc(col("jugadas"),datos)).id; } else { id=PZ.abierta.id; await F.setDoc(F.doc(col("jugadas"),id),datos); }
       await pzGuardarImgs(id, copia); PZ.abierta={id,nombre}; renderPizarra(); }, copia?`Jugada guardada (${n} ${n===1?"paso":"pasos"})`:"Cambios guardados").finally(()=>{ t.disabled=false; }); return true; }

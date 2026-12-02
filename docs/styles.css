@@ -351,17 +351,17 @@ html.grande body{zoom:1.12}
 .hist th,.hist td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
 .hist th:first-child,.hist td:first-child{text-align:left}
 .pizbox{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:6px;touch-action:none}
-.pizbox canvas{width:100%;height:auto;display:block;touch-action:none}
+.pizbox canvas{display:block;width:auto;height:auto;max-width:100%;max-height:80vh;margin:0 auto;border-radius:8px;touch-action:none}
 .res b{white-space:nowrap}
 .aviso.adm-av{background:var(--navy-soft,var(--chip));box-shadow:inset 3px 0 0 var(--navy)}
-.seg [data-avpara][aria-pressed="true"],.seg [data-vista][aria-pressed="true"],.seg [data-pzmodo][aria-pressed="true"]{background:var(--navy);border-color:var(--navy);color:#fff}
+.seg [data-avpara][aria-pressed="true"],.seg [data-vista][aria-pressed="true"],.seg [data-pzmodo][aria-pressed="true"],.seg [data-pzpista][aria-pressed="true"]{background:var(--navy);border-color:var(--navy);color:#fff}
 
 .pzpasos{align-items:center;gap:6px}
 .pzpasos #pzPaso{min-width:90px;text-align:center}
 .pzpasos .btn:disabled{opacity:.4}
 .jug-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
 .jug-card{display:flex;flex-direction:column;align-items:stretch;gap:3px;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:6px 6px 10px;cursor:pointer;color:var(--ink);font:inherit}
-.jug-card canvas{width:100%;height:auto;border-radius:9px;display:block;margin-bottom:4px}
+.jug-card canvas{width:100%;height:auto;max-height:230px;object-fit:contain;border-radius:9px;display:block;margin-bottom:4px}
 .jug-card b{font-size:14px;padding:0 4px;line-height:1.25}
 .jug-card .mini{padding:0 4px}
 .jug-card:active{transform:scale(.98)}
