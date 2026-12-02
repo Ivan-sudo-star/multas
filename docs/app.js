@@ -272,6 +272,8 @@ const EV_TXT={entreno:"Entreno",partido:"Partido",otro:"Evento"};
 const AS_OPTS=[["si","Vino"],["tarde","Tarde"],["just","Justif."],["no","Faltó"]];
 const AS_TXT={si:"vino",tarde:"llegó tarde",just:"falta justificada",no:"faltó"};
 const attended = v => v==="si"||v==="tarde";
+// Las faltas justificadas no cuentan ni a favor ni en contra: ese entreno o partido no entra en su porcentaje
+const cuentaAs = v => !!v && v!=="just";
 const evById = id => S.eventos.find(e=>e.id===id);
 const evTitle = ev => (EV_TXT[ev.tipo]||"Evento")+(ev.nota?" · "+ev.nota:"");
 const pkey = p => String(p?.email||"").toLowerCase();
@@ -294,7 +296,7 @@ function asStats(){
   // Solo eventos pasados (o de hoy) con lista pasada y dentro del periodo del conteo
   const td=today(); const per={};
   S.eventos.filter(ev=>ev.fecha<=td && inPeriod(ev) && ev.asistencia && Object.keys(ev.asistencia).length).forEach(ev=>{
-    Object.entries(ev.asistencia).forEach(([pid,v])=>{
+    Object.entries(ev.asistencia).forEach(([pid,v])=>{ if(!cuentaAs(v)) return;
       const k=ev.tipo==="partido"?"p":"e"; const r=per[pid]||(per[pid]={e:[0,0],p:[0,0]});
       r[k][1]++; if(attended(v)) r[k][0]++;
     });
@@ -319,7 +321,7 @@ function renderAsis(){
   Object.values(per).forEach(r=>{ te[0]+=r.e[0]; te[1]+=r.e[1]; tp[0]+=r.p[0]; tp[1]+=r.p[1]; });
   $("#asEnt").textContent=pctTxt(te[0],te[1]); $("#asPar").textContent=pctTxt(tp[0],tp[1]);
   const n0=next[0]; $("#asNext").textContent = n0 ? (n0.fecha===td?"Hoy":new Date(n0.fecha+"T12:00").toLocaleDateString(LOC,{weekday:"short",day:"numeric"})) : "–";
-  $("#asSub").textContent = S.aj.inicio ? "Porcentajes desde "+monthName(S.aj.inicio)+". Cuentan como asistencia «vino» y «tarde»." : "Cuentan como asistencia «vino» y «tarde».";
+  $("#asSub").textContent = S.aj.inicio ? "Porcentajes desde "+monthName(S.aj.inicio)+". Cuentan como asistencia «vino» y «tarde»; las faltas justificadas no cuentan." : "Cuentan como asistencia «vino» y «tarde»; las faltas justificadas no cuentan.";
   const loading='<li class="empty">'+(S.ready.e?"":"Cargando…")+'</li>';
   $("#evNextList").innerHTML = next.length ? next.slice(0,3).map(ev=>evCard(ev,true)).join("")+(next.length>3?`<li class="nextmore"><details class="past" id="evNextMore" ${S.nextOpen?"open":""}><summary><h3>Ver todos los próximos</h3><span class="note">${next.length-3} más</span></summary><ul class="list">${next.slice(3).map(ev=>evCard(ev,true)).join("")}</ul></details></li>`:"") : (S.ready.e?'<li class="empty"><b>Nada programado</b>'+(S.canWrite?"Crea el próximo entreno o partido arriba.":"Cuando el entrenador cree un entreno o partido, aparecerá aquí.")+'</li>':loading);
   $("#evPastList").innerHTML = past.length ? past.slice(0,S.showAllPast?999:6).map(ev=>evCard(ev,false)).join("")+(past.length>6&&!S.showAllPast?'<li><button type="button" class="btn small ghost" id="evMore">Ver todos ('+past.length+')</button></li>':"") : (S.ready.e?'<li class="empty">Todavía no hay entrenos ni partidos pasados.</li>':loading);
@@ -1484,7 +1486,7 @@ function renderRankMes(){
   const ym=today().slice(0,7);
   const evs=S.eventos.filter(e=>(e.fecha||"").startsWith(ym) && e.asistencia && Object.keys(e.asistencia).length);
   card.hidden=!evs.length; if(!evs.length) return;
-  const r=activePlayers().filter(p=>p.rol!=="entrenador").map(p=>{ let v=0,t=0; evs.forEach(e=>{ const a=e.asistencia[p.id]; if(a){ t++; if(attended(a)) v++; } }); return {p,v,t}; }).filter(x=>x.t).sort((a,b)=>b.v/b.t-a.v/a.t||b.v-a.v);
+  const r=activePlayers().filter(p=>p.rol!=="entrenador").map(p=>{ let v=0,t=0; evs.forEach(e=>{ const a=e.asistencia[p.id]; if(cuentaAs(a)){ t++; if(attended(a)) v++; } }); return {p,v,t}; }).filter(x=>x.t).sort((a,b)=>b.v/b.t-a.v/a.t||b.v-a.v);
   const top=r.slice(0,3), cola=r.filter(x=>x.v/x.t<0.5).slice(-2);
   $("#asRank").innerHTML = `<p class="note">${["🥇","🥈","🥉"].map((m,i)=>top[i]?`${m} <b>${esc(shortName(top[i].p.nombre))}</b> ${top[i].v}/${top[i].t}`:"").filter(Boolean).join(" · ")}</p>`+
     (cola.length?`<p class="mini">A mejorar: ${cola.map(x=>`${esc(shortName(x.p.nombre))} ${x.v}/${x.t}`).join(" · ")}</p>`:"");
@@ -1582,7 +1584,7 @@ function renderFicha(){
   if(!fichaId){ box.innerHTML='<p class="note">Elige un jugador en la clasificación o en la plantilla para ver su ficha.</p>'; return; }
   const p=playerById(fichaId); if(!p){ box.innerHTML='<p class="note">No se encuentra el jugador.</p>'; return; }
   const ms=S.multas.filter(m=>m.jugador===p.id); const T=totals(ms.filter(inPeriod));
-  let vino=0,tot=0; S.eventos.forEach(e=>{ const a=(e.asistencia||{})[p.id]; if(a){ tot++; if(attended(a)) vino++; } });
+  let vino=0,tot=0; S.eventos.forEach(e=>{ const a=(e.asistencia||{})[p.id]; if(cuentaAs(a)){ tot++; if(attended(a)) vino++; } });
   const st=statsPropias(p.nombre); const fan=S.fan?.clasificacion?.[p.id]; const precioF=(S.fan?.precios||{})[p.id];
   const puedoFoto = S.canWrite || myPlayer()?.id===p.id;
   box.innerHTML=`<div class="card"><div class="ficha-h">${p.foto?`<img class="ficha-foto" src="${esc(p.foto)}" alt="">`:`<span class="ficha-foto">${esc(avTxt(p))}</span>`}
