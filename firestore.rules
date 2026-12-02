@@ -53,7 +53,8 @@ service cloud.firestore {
         ) || (
           // Cada jugador puede guardar sus días fijos de «no puedo ir»
           hasEmail() && resource.data.get('email', '') == myEmail() &&
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['diasNo', 'diasNota', 'cumple', 'foto']) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['diasNo', 'diasNota', 'cumple', 'foto', 'apodo']) &&
+          request.resource.data.get('apodo', '') is string && request.resource.data.get('apodo', '').size() <= 20 &&
           request.resource.data.get('diasNo', []) is list && request.resource.data.get('diasNo', []).size() <= 7 &&
           request.resource.data.get('foto', '').size() < 80000
         );

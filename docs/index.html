@@ -297,6 +297,15 @@
 
   <a class="card manual-link" href="#ayuda"><span class="g-ic az">📖</span><span><b>Manual de uso</b><br><span class="note">Cómo se usa cada parte de la app, paso a paso</span></span><span class="g-ch" aria-hidden="true">›</span></a>
 
+  <div class="card" id="perfilCard" hidden>
+    <h3>👤 Tu perfil</h3>
+    <div class="ficha-h" id="perfilTop"></div>
+    <label class="f">Foto de perfil<input type="file" id="perfilFoto" accept="image/*"></label>
+    <label class="f">Apodo (opcional)<input type="text" id="perfilApodo" maxlength="20" placeholder="Ej.: El Mago"></label>
+    <div class="row"><button type="button" class="btn small" id="perfilGuardar">💾 Guardar apodo</button><button type="button" class="btn small ghost" id="perfilQuitarFoto" hidden>🗑 Quitar foto</button></div>
+    <span class="note">Tu nombre real no cambia: el apodo sale al lado, entre comillas.</span>
+  </div>
+
   <div class="card" id="pantallaCard">
     <h3>🔠 Pantalla</h3>
     <label class="switch"><span>Letra más grande</span><input type="checkbox" id="letraGrande"></label>

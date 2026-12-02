@@ -107,6 +107,11 @@ const activePlayers = () => S.jug.filter(p=>p.activo!==false).sort(sortPlayers);
 const initial = n => (n||"?").trim().charAt(0).toUpperCase();
 const hasDor = p => p && p.dorsal!==undefined && p.dorsal!==null && p.dorsal!=="";
 const avTxt = p => hasDor(p) ? String(p.dorsal) : initial(p?.nombre);
+// Avatar: la foto de perfil si la tiene; si no, el dorsal o la inicial
+const fotoOk = p => typeof p?.foto==="string" && p.foto.startsWith("data:image/");
+const avHtml = p => fotoOk(p) ? `<span class="av foto"><img src="${esc(p.foto)}" alt=""></span>` : `<span class="av ${p?.rol==="entrenador"?"coach":""} ${hasDor(p)?"num":""}">${esc(avTxt(p))}</span>`;
+// Apodo: sale al lado del nombre real (que no cambia)
+const apodoHtml = p => p?.apodo ? ` <span class="apodo">«${esc(p.apodo)}»</span>` : "";
 const myPlayer = () => { const e=email(); return e ? S.jug.find(p=>String(p.email||"").toLowerCase()===e) : null; };
 const isNew = m => (m.creado||0) > S.lastSeen && m.autor !== (S.user&&S.user.uid);
 function totals(list){ let t=0,p=0; list.forEach(m=>{ t+=+m.importe||0; if(!m.pagada) p+=+m.importe||0; }); return {t, p, c:t-p}; }
@@ -210,8 +215,8 @@ function renderResumen(){
     return `<li class="rrow ${isMe?"me":""}">
       <button type="button" class="rhead" data-rank="${esc(r.p.id)}" aria-expanded="${open}">
         <span class="pos">${r.t>0?i+1:"–"}</span>
-        <span class="av ${r.p.rol==="entrenador"?"coach":""} ${hasDor(r.p)?"num":""}">${esc(avTxt(r.p))}</span>
-        <span class="who"><b>${esc(r.p.nombre)}${isMe?' <span class="pill newp">tú</span>':""}</b><span>${r.n} ${r.n===1?"multa":"multas"}${r.p.rol==="entrenador"?" · entrenador":""}</span><span class="bar"><i style="width:${(r.t/max*100).toFixed(1)}%"></i></span></span>
+        ${avHtml(r.p)}
+        <span class="who"><b>${esc(r.p.nombre)}${apodoHtml(r.p)}${isMe?' <span class="pill newp">tú</span>':""}</b><span>${r.n} ${r.n===1?"multa":"multas"}${r.p.rol==="entrenador"?" · entrenador":""}</span><span class="bar"><i style="width:${(r.t/max*100).toFixed(1)}%"></i></span></span>
         <span class="amt"><b>${eur(r.t)}</b>${r.t>0?(r.pend>0?`<span>debe ${eur(r.pend)}</span>`:`<span class="paid">pagado</span>`):""}</span>
       </button>
       ${open?`<div class="rbody">${items.length?items.map(m=>`<div class="row" style="justify-content:space-between"><span class="note">${esc(dayName(m.fecha))} · ${esc(m.tipoNombre)}${esc(qtyTxt(m))}</span><span><span class="pill ${m.pagada?"paid":"pend"}">${m.pagada?"cobrada":"pendiente"}</span> <b>${eur(m.importe)}</b></span></div>`).join(""):'<span class="note">Sin multas en este periodo.</span>'}
@@ -252,7 +257,7 @@ function renderMe(){
   const me=myPlayer();
   if(me){
     const mine=S.multas.filter(m=>m.jugador===me.id && inPeriod(m)); const T=totals(mine);
-    el.innerHTML=`<div class="who-line"><span class="row" style="gap:10px;flex-wrap:nowrap"><span class="av ${me.rol==="entrenador"?"coach":""} ${hasDor(me)?"num":""}">${esc(avTxt(me))}</span><span><h3>Tus multas</h3><b>${esc(me.nombre)}</b></span></span>
+    el.innerHTML=`<div class="who-line"><span class="row" style="gap:10px;flex-wrap:nowrap">${avHtml(me)}<span><h3>Tus multas</h3><b>${esc(me.nombre)}${apodoHtml(me)}</b></span></span>
       <span class="amt"><b>${eur(T.p)}</b><span${T.p?"":' class="paid"'}>${T.p?"por pagar":"todo pagado"}</span></span></div>
       <p class="note">${mine.length} ${mine.length===1?"apunte":"apuntes"} · ${eur(T.t)} en total${S.aj.inicio?" desde "+esc(monthName(S.aj.inicio)):""}</p>
       ${pagoAviso(me)}${sinContestarAviso(me)}
@@ -329,7 +334,7 @@ function renderAsis(){
   const me=myPlayer();
   const rows=activePlayers().map(p=>{ const r=per[p.id]||{e:[0,0],p:[0,0]}; const a=r.e[0]+r.p[0], b=r.e[1]+r.p[1]; return {p,r,pct:b?a/b:-1}; }).sort((x,y)=>y.pct-x.pct||sortPlayers(x.p,y.p));
   $("#asTableNote").textContent = "Entrenos y partidos con lista pasada"+(S.aj.inicio?" desde "+monthName(S.aj.inicio):"")+".";
-  $("#asTable").innerHTML = rows.length ? '<div class="astab">'+rows.map(({p,r,pct})=>`<div class="asrow"><span><b>${esc(p.nombre)}</b>${me&&me.id===p.id?' <span class="pill newp">tú</span>':""}<br><span class="note">Entrenos ${r.e[0]}/${r.e[1]} · Partidos ${r.p[0]}/${r.p[1]}</span></span><span></span><span class="pct ${pct<0?"":pct<.6?"lo":pct>=.85?"hi":""}">${pct<0?"–":Math.round(pct*100)+"%"}</span><span class="bar"><i style="width:${pct<0?0:(pct*100).toFixed(0)}%"></i></span></div>`).join("")+'</div>' : '<p class="note">Añade jugadores en «Equipo».</p>';
+  $("#asTable").innerHTML = rows.length ? '<div class="astab">'+rows.map(({p,r,pct})=>`<div class="asrow"><span><b>${esc(p.nombre)}${apodoHtml(p)}</b>${me&&me.id===p.id?' <span class="pill newp">tú</span>':""}<br><span class="note">Entrenos ${r.e[0]}/${r.e[1]} · Partidos ${r.p[0]}/${r.p[1]}</span></span><span></span><span class="pct ${pct<0?"":pct<.6?"lo":pct>=.85?"hi":""}">${pct<0?"–":Math.round(pct*100)+"%"}</span><span class="bar"><i style="width:${pct<0?0:(pct*100).toFixed(0)}%"></i></span></div>`).join("")+'</div>' : '<p class="note">Añade jugadores en «Equipo».</p>';
 }
 function evCard(ev, upcoming){
   const d=new Date((ev.fecha||today())+"T12:00");
@@ -445,8 +450,8 @@ function renderEquipo(){
   const cnt=id=>S.multas.filter(m=>m.jugador===id).length;
   const act=activePlayers(), ina=S.jug.filter(p=>p.activo===false).sort(sortPlayers);
   const row=(p,active)=>`<div class="prow">
-      <span class="av ${p.rol==="entrenador"?"coach":""} ${hasDor(p)?"num":""}">${esc(avTxt(p))}</span>
-      <span class="who" data-namebox="${esc(p.id)}"><b><a href="#ficha" data-ficha="${esc(p.id)}" style="color:inherit">${esc(p.nombre)}</a></b><span>${p.rol==="entrenador"?"Entrenador/a":"Jugador/a"} · ${cnt(p.id)} apuntes${S.canWrite?(p.email?" · "+esc(p.email):" · sin cuenta"):(p.email?" · con cuenta":"")}</span></span>
+      ${avHtml(p)}
+      <span class="who" data-namebox="${esc(p.id)}"><b><a href="#ficha" data-ficha="${esc(p.id)}" style="color:inherit">${esc(p.nombre)}</a>${apodoHtml(p)}</b><span>${p.rol==="entrenador"?"Entrenador/a":"Jugador/a"} · ${cnt(p.id)} apuntes${S.canWrite?(p.email?" · "+esc(p.email):" · sin cuenta"):(p.email?" · con cuenta":"")}</span></span>
       ${S.canWrite?`<span class="row">
         <button type="button" class="btn small ghost" data-rename="${esc(p.id)}">✏️ Nombre y dorsal</button>
         <button type="button" class="btn small ghost" data-mail="${esc(p.id)}">Correo</button>
@@ -462,7 +467,7 @@ function renderEquipo(){
 }
 
 let ajFilled=false;
-function renderAjustes(){
+function renderAjustes(){ renderPerfil();
   // equipo
   $("#tcName").textContent = S.aj.nombre||"Tu equipo";
   $("#tcCode").textContent = TEAM;
@@ -1333,7 +1338,7 @@ function pizarra(f){
   const gasto=sel.jugadores.reduce((a,pid)=>a+precio(pid),0), queda=f.presupuesto-gasto;
   let h=`<div class="budget"><span>Presupuesto: <b class="${queda<0?"over":""}">${fmtM(queda)}</b> libres</span><span class="mini">${sel.jugadores.length}/5 · ${fmtM(gasto)} de ${f.presupuesto} M</span></div>
     <div class="pizarra">${fanJugadores().map(p=>{ const on=sel.jugadores.includes(p.id); const full=!on && (sel.jugadores.length>=5 || precio(p.id)>queda);
-      return `<button type="button" class="fj" data-fanpick="${esc(p.id)}" aria-pressed="${on}" ${full?"disabled":""}><span class="av ${hasDor(p)?"num":""}">${esc(avTxt(p))}</span><b>${esc(shortName(p.nombre))}</b><span class="pr">${fmtM(precio(p.id))}</span></button>`; }).join("")}</div>`;
+      return `<button type="button" class="fj" data-fanpick="${esc(p.id)}" aria-pressed="${on}" ${full?"disabled":""}>${avHtml(p)}<b>${esc(shortName(p.nombre))}</b><span class="pr">${fmtM(precio(p.id))}</span></button>`; }).join("")}</div>`;
   if(sel.jugadores.length) h+=`<p class="mini" style="margin:6px 0 2px">Capitán (puntúa doble):</p><div class="row">${sel.jugadores.map(pid=>`<button type="button" class="cap" data-fancap="${esc(pid)}" aria-pressed="${sel.capitan===pid}">© ${esc(shortName(playerById(pid)?.nombre))}</button>`).join("")}</div>`;
   const ok=sel.jugadores.length===5 && sel.capitan && queda>=0;
   h+=`<button type="button" class="btn big" id="fanSaveAlin" ${ok?"":"disabled"}>${S.fanMine?.alin?"Guardar cambios":"Guardar quinteto"}</button>
@@ -1396,7 +1401,13 @@ const multaTxt = m => `${m.jugadorNombre||playerById(m.jugador)?.nombre||"?"} ·
 
 // Letra grande (preferencia de cada móvil)
 function aplicarLetra(){ const on=!!store.get("multas.letraGrande",false); document.documentElement.classList.toggle("grande",on); const c=$("#letraGrande"); if(c) c.checked=on; }
-document.addEventListener("change",e=>{ if(e.target.id==="fotoIn" && e.target.files?.[0]) subirFoto(e.target.files[0]); });
+document.addEventListener("change",e=>{ if(e.target.id==="fotoIn" && e.target.files?.[0]) subirFoto(e.target.files[0]);
+  if(e.target.id==="perfilFoto" && e.target.files?.[0]){ const f=e.target.files[0]; e.target.value=""; subirFoto(f, myPlayer()?.id); } });
+// Tu perfil (Ajustes): foto y apodo, sin depender del fantasy
+function renderPerfil(){ const card=$("#perfilCard"); if(!card) return; const me=myPlayer(); card.hidden=!me; if(!me) return;
+  $("#perfilTop").innerHTML=`${fotoOk(me)?`<img class="ficha-foto" src="${esc(me.foto)}" alt="">`:`<span class="ficha-foto">${esc(avTxt(me))}</span>`}<div><b>${esc(me.nombre)}</b>${apodoHtml(me)}<br><span class="note">Así te ve el resto del equipo</span></div>`;
+  const ap=$("#perfilApodo"); if(document.activeElement!==ap) ap.value=me.apodo||""; $("#perfilQuitarFoto").hidden=!fotoOk(me); }
+function guardarApodo(pid,v){ if(!pid) return; v=String(v||"").replace(/\s+/g," ").trim().slice(0,20); run(()=>F.updateDoc(dref("jugadores",pid),{apodo:v}), v?"Apodo guardado":"Apodo quitado"); }
 $("#letraGrande").addEventListener("change",e=>{ store.set("multas.letraGrande",e.target.checked); aplicarLetra(); });
 aplicarLetra();
 
@@ -1451,7 +1462,7 @@ function renderPagos(){
     return {p, total:pend.reduce((a,m)=>a+(+m.importe||0),0), ahora:ahora.reduce((a,m)=>a+(+m.importe||0),0)}; }).sort((a,b)=>b.total-a.total||sortPlayers(a.p,b.p));
   const deben=rows.filter(r=>r.total>0);
   $("#pagosRes").textContent = deben.length ? `${deben.length} deben · ${eur(deben.reduce((a,r)=>a+r.total,0))}` : "Todos al día ✅";
-  $("#pagosList").innerHTML = rows.map(r=>`<div class="pg"><span class="av ${hasDor(r.p)?"num":""}">${esc(avTxt(r.p))}</span><span><b>${esc(r.p.nombre)}</b><br><span class="mini">${r.total>0?`Debe ${eur(r.total)}${r.ahora<r.total?` (${eur(r.ahora)} de este mes)`:""}`:"Al día ✅"}${prorrogaDe(r.p)?` · ⏳ hasta el ${esc(fechaLarga(r.p.prorroga.hasta))}`:""}${+r.p.sinContestar?` · ⚠️ ${+r.p.sinContestar} sin contestar`:""}</span></span>
+  $("#pagosList").innerHTML = rows.map(r=>`<div class="pg">${avHtml(r.p)}<span><b>${esc(r.p.nombre)}${apodoHtml(r.p)}</b><br><span class="mini">${r.total>0?`Debe ${eur(r.total)}${r.ahora<r.total?` (${eur(r.ahora)} de este mes)`:""}`:"Al día ✅"}${prorrogaDe(r.p)?` · ⏳ hasta el ${esc(fechaLarga(r.p.prorroga.hasta))}`:""}${+r.p.sinContestar?` · ⚠️ ${+r.p.sinContestar} sin contestar`:""}</span></span>
     <span class="acc">${r.total>0?`<button type="button" class="btn small ghost" data-recpago="${esc(r.p.id)}|${r.total}" ${r.p.email?"":"disabled title=\"No tiene cuenta\""}>🔔 Recordar</button><button type="button" class="btn small ghost" data-prorroga="${esc(r.p.id)}">⏳ Más tiempo</button><button type="button" class="btn small ok" data-payall="${esc(r.p.id)}">Cobrar</button>`:""}</span></div>
     ${S.prEdit===r.p.id?`<div class="inl prbox"><label class="f">Puede pagar sin recargo hasta el<input type="date" id="prFecha" min="${today()}" value="${esc(prorrogaDe(r.p)?.hasta||prorrogaDefecto())}"></label><button type="button" class="btn small" data-prsave="${esc(r.p.id)}">Guardar</button>${prorrogaDe(r.p)?`<button type="button" class="btn small ghost" data-prquitar="${esc(r.p.id)}">Quitar</button>`:""}</div>`:""}`).join("");
 }
@@ -1587,9 +1598,10 @@ function renderFicha(){
   let vino=0,tot=0; S.eventos.forEach(e=>{ const a=(e.asistencia||{})[p.id]; if(cuentaAs(a)){ tot++; if(attended(a)) vino++; } });
   const st=statsPropias(p.nombre); const fan=S.fan?.clasificacion?.[p.id]; const precioF=(S.fan?.precios||{})[p.id];
   const puedoFoto = S.canWrite || myPlayer()?.id===p.id;
-  box.innerHTML=`<div class="card"><div class="ficha-h">${p.foto?`<img class="ficha-foto" src="${esc(p.foto)}" alt="">`:`<span class="ficha-foto">${esc(avTxt(p))}</span>`}
-      <div><h2 style="margin:0">${esc(p.nombre)}</h2><span class="note">${p.rol==="entrenador"?"Entrenador/a":"Jugador/a"}${hasDor(p)?" · #"+esc(p.dorsal):""}${p.cumple?" · 🎂 "+esc(new Date(p.cumple+"T12:00").toLocaleDateString(LOC,{day:"numeric",month:"long"})):""}</span></div></div>
-    ${puedoFoto?`<label class="f">Foto (opcional)<input type="file" id="fotoIn" accept="image/*"></label>`:""}</div>
+  box.innerHTML=`<div class="card"><div class="ficha-h">${fotoOk(p)?`<img class="ficha-foto" src="${esc(p.foto)}" alt="">`:`<span class="ficha-foto">${esc(avTxt(p))}</span>`}
+      <div><h2 style="margin:0">${esc(p.nombre)}</h2>${p.apodo?`<b class="apodo">«${esc(p.apodo)}»</b><br>`:""}<span class="note">${p.rol==="entrenador"?"Entrenador/a":"Jugador/a"}${hasDor(p)?" · #"+esc(p.dorsal):""}${p.cumple?" · 🎂 "+esc(new Date(p.cumple+"T12:00").toLocaleDateString(LOC,{day:"numeric",month:"long"})):""}</span></div></div>
+    ${puedoFoto?`<label class="f">Foto (opcional)<input type="file" id="fotoIn" accept="image/*"></label>
+    <div class="inl"><input type="text" id="fichaApodo" maxlength="20" placeholder="Apodo (opcional)" value="${esc(p.apodo||"")}"><button type="button" class="btn small ghost" data-apodosave="${esc(p.id)}">💾 Guardar apodo</button></div>`:""}</div>
   <div class="card"><h3>Esta temporada</h3><div class="kv">
     <div><small>Multas</small><b>${eur(T.t)}</b></div><div><small>Debe</small><b>${eur(T.p)}</b></div>
     <div><small>Asistencia</small><b>${tot?Math.round(vino/tot*100)+"%":"–"}</b><span class="mini"> ${vino}/${tot}</span></div>
@@ -1597,12 +1609,12 @@ function renderFicha(){
     ${fanCfg().activo&&p.rol!=="entrenador"?`<div><small>Fantasy</small><b>${precioF!=null?fmtM(precioF):"10 M"}</b></div>${fan?`<div><small>Pts fantasy</small><b>${fan.total}</b></div>`:""}`:""}
   </div>${st?`<p class="mini">Estadísticas de la FBCV (copiadas el ${esc(FBCV?.copiado||"")}).</p>`:""}</div>`;
 }
-async function subirFoto(file){
+async function subirFoto(file,pid=fichaId){
   try{
     const img=await createImageBitmap(file); const k=Math.min(1,200/Math.max(img.width,img.height));
     const c=document.createElement("canvas"); c.width=Math.round(img.width*k); c.height=Math.round(img.height*k); c.getContext("2d").drawImage(img,0,0,c.width,c.height);
     const url=c.toDataURL("image/jpeg",0.8);
-    await run(()=>F.updateDoc(dref("jugadores",fichaId),{foto:url}),"Foto guardada");
+    if(!pid) return; await run(()=>F.updateDoc(dref("jugadores",pid),{foto:url}),"Foto guardada");
   }catch(e){ console.error(e); toast("No se pudo leer esa imagen."); }
 }
 // Fantasy: historial por jornadas y mercado de precios
@@ -1964,6 +1976,9 @@ function handleTanda2(t,d){
   if(d.calnav){ calMes=new Date(calMes.getFullYear(), calMes.getMonth()+(+d.calnav), 1); calDia=null; renderCal(); return true; }
   if(d.caldia){ calDia = calDia===d.caldia?null:d.caldia; renderCal(); return true; }
   if(d.ficha){ abrirFicha(d.ficha); return true; }
+  if(d.apodosave){ guardarApodo(d.apodosave, $("#fichaApodo")?.value); return true; }
+  if(t.id==="perfilGuardar"){ guardarApodo(myPlayer()?.id, $("#perfilApodo").value); $("#perfilApodo").blur(); return true; }
+  if(t.id==="perfilQuitarFoto"){ const me=myPlayer(); if(me) armed(t,"¿Quitar la foto? Pulsa otra vez",()=>run(()=>F.updateDoc(dref("jugadores",me.id),{foto:""}),"Foto quitada")); return true; }
   if(t.id==="fanMercado"){ S.verMercado=!S.verMercado; renderFantasy(); return true; }
   if(t.id==="fanTarjeta"){ tarjetaFantasy(); return true; }
   if(d.notapartido){ const ev=evById(d.notapartido); const i=document.getElementById("np-"+d.notapartido); const v=(i?.value||"").trim(); if(!v){ toast("Escribe la nota"); return true; }
