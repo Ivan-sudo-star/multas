@@ -174,6 +174,7 @@ function renderHeader(){
   document.title = teamOpen && S.aj.nombre ? "Multas · "+S.aj.nombre : "Multas del equipo";
   const src = teamOpen && S.aj.escudo ? S.aj.escudo : "icons/balon.png";
   if($("#crestImg").getAttribute("src")!==src) $("#crestImg").src = src;
+  try{ if((S.aj?.escudo||"")!==PZ_ESC.src){ pzEscudo(); if(!PZ.anim) pzDraw(); } }catch{}
   const T = totals(S.multas.filter(inPeriod));
   $("#potTotal").textContent = eur(T.t);
   $("#potLabel").textContent = S.aj.inicio ? "Bote desde "+MESES[+S.aj.inicio.split("-")[1]-1] : "Bote";
@@ -1680,19 +1681,32 @@ function pzCambiarPista(p){ if(PZ.anim) pzPlay();
   PZ.pasos.forEach(st=>{ st.fichas.forEach(f=>{ f.x=cx(f.x); f.y=cy(f.y); }); st.trazos.forEach(t=>{ t.p=t.p.map((v,i)=>i%2?cy(v):cx(v)); }); });
   PZ.pista=p; pzDraw(); pzPistaBtns(); }
 // Escudo del equipo, para el centro de la pista
-const PZ_ESC={src:"",img:null};
+const PZ_ESC={src:"",img:null,cols:null};
 function pzEscudo(){ const src=S.aj?.escudo||""; if(!src) return null;
-  if(PZ_ESC.src!==src){ PZ_ESC.src=src; const im=new Image(); im.onload=()=>{ if(!PZ.anim) pzDraw(); renderJugadas(); }; im.src=src; PZ_ESC.img=im; }
+  if(PZ_ESC.src!==src){ PZ_ESC.src=src; PZ_ESC.cols=null; const im=new Image(); im.onload=()=>{ PZ_ESC.cols=pzColoresEscudo(im); if(!PZ.anim) pzDraw(); renderJugadas(); }; im.src=src; PZ_ESC.img=im; }
   const e=PZ_ESC.img; return e.complete&&e.naturalWidth?e:null; }
+// Los dos colores principales del escudo (sin blancos, grises ni transparentes): el más usado para el fuera y el otro para la zona
+function pzColoresEscudo(im){ try{
+  const n=48, c=document.createElement("canvas"); c.width=c.height=n; const g=c.getContext("2d"); g.drawImage(im,0,0,n,n);
+  const d=g.getImageData(0,0,n,n).data, bins={};
+  for(let i=0;i<d.length;i+=4){ if(d[i+3]<160) continue; const r=d[i]/255,gg=d[i+1]/255,b=d[i+2]/255, mx=Math.max(r,gg,b), mn=Math.min(r,gg,b), l=(mx+mn)/2, ch=mx-mn;
+    if(ch<0.18||l>0.9||l<0.08) continue;
+    let h=mx===r?((gg-b)/ch)%6:mx===gg?(b-r)/ch+2:(r-gg)/ch+4; h=(h*60+360)%360; const k=Math.floor(h/20);
+    const x=bins[k]||(bins[k]={n:0,r:0,g:0,b:0,h:k*20+10}); x.n++; x.r+=d[i]; x.g+=d[i+1]; x.b+=d[i+2]; }
+  const l=Object.values(bins).sort((a,b)=>b.n-a.n); if(!l.length||l[0].n<40) return null;
+  const col=x=>rgbHex([x.r/x.n,x.g/x.n,x.b/x.n].map(Math.round)), dist=(a,b)=>{ const z=Math.abs(a.h-b.h); return Math.min(z,360-z); };
+  const a=l[0], b=l.find(x=>dist(x,a)>=50&&x.n>=a.n*0.12);
+  return [col(a), col(b||a)]; }catch{ return null; } }
 // Dibuja la pista con el estilo del club: parqué, zona y fuera con el color del equipo, líneas blancas y el escudo en el centro
 function pzPistaDibujo(g,pista){ const P=pzP(pista), L=P.L, ent=L>560;
   g.save(); g.setLineDash([]); g.globalAlpha=1;
-  g.fillStyle=PZ_ATQ; g.fillRect(0,0,P.W,P.H);
+  const esc=pzEscudo(), [cFuera,cZona]=(esc&&PZ_ESC.cols)||[PZ_ATQ,PZ_ATQ];
+  g.fillStyle=cFuera; g.fillRect(0,0,P.W,P.H);
   g.translate(P.ox,P.oy);
   const fy=ent?L-4:L; g.fillStyle="#e3bb85"; g.fillRect(4,4,592,fy-4);
   for(let x=4,k=0;x<596;x+=23,k++){ g.fillStyle=["rgba(150,90,30,.10)","rgba(255,255,255,.08)","rgba(150,90,30,.04)","rgba(120,70,20,.08)"][(k*7)%4]; g.fillRect(x,4,23,fy-4);
     g.fillStyle="rgba(110,60,20,.16)"; g.fillRect(x,4,1,fy-4); for(let y=4+((k*137)%180);y<fy;y+=180+((k*53)%90)) g.fillRect(x,y,23,1); }
-  const fondoAro=()=>{ g.globalAlpha=.82; g.fillStyle=PZ_ATQ; g.fillRect(204,4,192,232); g.globalAlpha=1;
+  const fondoAro=()=>{ g.globalAlpha=.85; g.fillStyle=cZona; g.fillRect(204,4,192,232); g.globalAlpha=1;
     g.beginPath(); g.rect(204,4,192,232); g.stroke();
     g.beginPath(); g.arc(300,236,72,0,Math.PI); g.stroke();
     g.save(); g.setLineDash([12,10]); g.beginPath(); g.arc(300,236,72,Math.PI,0); g.stroke(); g.restore();
@@ -1702,10 +1716,12 @@ function pzPistaDibujo(g,pista){ const P=pzP(pista), L=P.L, ent=L>560;
   g.strokeRect(4,4,592,(ent?L-4:L-4)-4);
   fondoAro();
   if(ent){ g.save(); g.translate(0,L); g.scale(1,-1); fondoAro(); g.restore();
-    g.beginPath(); g.moveTo(4,560); g.lineTo(596,560); g.stroke(); g.beginPath(); g.arc(300,560,72,0,2*Math.PI); g.stroke(); }
-  else { g.beginPath(); g.arc(300,L-4,72,Math.PI,0); g.stroke(); }
-  const esc=pzEscudo(); if(esc){ const s=ent?118:58, k=Math.min(s/esc.naturalWidth,s/esc.naturalHeight), w=esc.naturalWidth*k, h=esc.naturalHeight*k, cy=ent?560:L-4-36;
-    g.drawImage(esc,300-w/2,cy-h/2,w,h); }
+    g.beginPath(); g.moveTo(4,560); g.lineTo(596,560); g.stroke(); }
+  // Círculo central: el escudo (en media pista, partido por la mitad); sin escudo, el círculo de siempre
+  const cy=ent?560:L-4;
+  if(esc){ const s=156, k=Math.min(s/esc.naturalWidth,s/esc.naturalHeight), w=esc.naturalWidth*k, h=esc.naturalHeight*k;
+    g.save(); if(!ent){ g.beginPath(); g.rect(4,4,592,L-8); g.clip(); } g.drawImage(esc,300-w/2,cy-h/2,w,h); g.restore(); }
+  else { g.beginPath(); ent?g.arc(300,cy,72,0,2*Math.PI):g.arc(300,cy,72,Math.PI,0); g.stroke(); }
   g.restore();
   // Nombre del equipo en el fuera, a los lados (pistas con fuera)
   const nom=(S.aj?.nombre||"").toUpperCase(); if(P.ox>=30 && nom){ g.save(); g.fillStyle="rgba(255,255,255,.92)"; g.font=`800 ${P.ox>=40?20:15}px Inter, sans-serif`; g.textAlign="center"; g.textBaseline="middle";
