@@ -1401,12 +1401,12 @@ const multaTxt = m => `${m.jugadorNombre||playerById(m.jugador)?.nombre||"?"} ·
 
 // Letra grande (preferencia de cada móvil)
 function aplicarLetra(){ const on=!!store.get("multas.letraGrande",false); document.documentElement.classList.toggle("grande",on); const c=$("#letraGrande"); if(c) c.checked=on; }
-document.addEventListener("change",e=>{ if(e.target.id==="fotoIn" && e.target.files?.[0]) subirFoto(e.target.files[0]);
+document.addEventListener("change",e=>{ if(e.target.id==="fotoIn" && e.target.files?.[0]){ const f=e.target.files[0]; e.target.value=""; subirFoto(f); }
   if(e.target.id==="perfilFoto" && e.target.files?.[0]){ const f=e.target.files[0]; e.target.value=""; subirFoto(f, myPlayer()?.id); } });
 // Tu perfil (Ajustes): foto y apodo, sin depender del fantasy
 function renderPerfil(){ const card=$("#perfilCard"); if(!card) return; const me=myPlayer(); card.hidden=!me; if(!me) return;
   $("#perfilTop").innerHTML=`${fotoOk(me)?`<img class="ficha-foto" src="${esc(me.foto)}" alt="">`:`<span class="ficha-foto">${esc(avTxt(me))}</span>`}<div><b>${esc(me.nombre)}</b>${apodoHtml(me)}<br><span class="note">Así te ve el resto del equipo</span></div>`;
-  const ap=$("#perfilApodo"); if(document.activeElement!==ap) ap.value=me.apodo||""; $("#perfilQuitarFoto").hidden=!fotoOk(me); }
+  const ap=$("#perfilApodo"); if(document.activeElement!==ap) ap.value=me.apodo||""; $("#perfilQuitarFoto").hidden=!fotoOk(me); $("#perfilAjustar").hidden=!fotoOk(me); }
 function guardarApodo(pid,v){ if(!pid) return; v=String(v||"").replace(/\s+/g," ").trim().slice(0,20); run(()=>F.updateDoc(dref("jugadores",pid),{apodo:v}), v?"Apodo guardado":"Apodo quitado"); }
 $("#letraGrande").addEventListener("change",e=>{ store.set("multas.letraGrande",e.target.checked); aplicarLetra(); });
 aplicarLetra();
@@ -1600,7 +1600,7 @@ function renderFicha(){
   const puedoFoto = S.canWrite || myPlayer()?.id===p.id;
   box.innerHTML=`<div class="card"><div class="ficha-h">${fotoOk(p)?`<img class="ficha-foto" src="${esc(p.foto)}" alt="">`:`<span class="ficha-foto">${esc(avTxt(p))}</span>`}
       <div><h2 style="margin:0">${esc(p.nombre)}</h2>${p.apodo?`<b class="apodo">«${esc(p.apodo)}»</b><br>`:""}<span class="note">${p.rol==="entrenador"?"Entrenador/a":"Jugador/a"}${hasDor(p)?" · #"+esc(p.dorsal):""}${p.cumple?" · 🎂 "+esc(new Date(p.cumple+"T12:00").toLocaleDateString(LOC,{day:"numeric",month:"long"})):""}</span></div></div>
-    ${puedoFoto?`<label class="f">Foto (opcional)<input type="file" id="fotoIn" accept="image/*"></label>
+    ${puedoFoto?`<label class="f">Foto (opcional)<input type="file" id="fotoIn" accept="image/*"></label>${fotoOk(p)?`<div class="row"><button type="button" class="btn small ghost" data-fotoajustar="${esc(p.id)}">✏️ Ajustar foto</button></div>`:""}
     <div class="inl"><input type="text" id="fichaApodo" maxlength="20" placeholder="Apodo (opcional)" value="${esc(p.apodo||"")}"><button type="button" class="btn small ghost" data-apodosave="${esc(p.id)}">💾 Guardar apodo</button></div>`:""}</div>
   <div class="card"><h3>Esta temporada</h3><div class="kv">
     <div><small>Multas</small><b>${eur(T.t)}</b></div><div><small>Debe</small><b>${eur(T.p)}</b></div>
@@ -1609,14 +1609,43 @@ function renderFicha(){
     ${fanCfg().activo&&p.rol!=="entrenador"?`<div><small>Fantasy</small><b>${precioF!=null?fmtM(precioF):"10 M"}</b></div>${fan?`<div><small>Pts fantasy</small><b>${fan.total}</b></div>`:""}`:""}
   </div>${st?`<p class="mini">Estadísticas de la FBCV (copiadas el ${esc(FBCV?.copiado||"")}).</p>`:""}</div>`;
 }
-async function subirFoto(file,pid=fichaId){
-  try{
-    const img=await createImageBitmap(file); const k=Math.min(1,200/Math.max(img.width,img.height));
-    const c=document.createElement("canvas"); c.width=Math.round(img.width*k); c.height=Math.round(img.height*k); c.getContext("2d").drawImage(img,0,0,c.width,c.height);
-    const url=c.toDataURL("image/jpeg",0.8);
-    if(!pid) return; await run(()=>F.updateDoc(dref("jugadores",pid),{foto:url}),"Foto guardada");
-  }catch(e){ console.error(e); toast("No se pudo leer esa imagen."); }
-}
+// Foto de perfil: se abre un editor para colocarla (arrastrar, zoom con la barra, la rueda o dos dedos, y girar) y se guarda recortada en cuadrado
+function subirFoto(file,pid=fichaId){ if(!pid) return; abrirRecorte(URL.createObjectURL(file),pid,true); }
+const CROP={img:null,src:"",tmp:false,pid:null,z:1,x:0,y:0,rot:0,pts:new Map(),d0:0,z0:1};
+const cropN=()=>$("#cropCv").width;
+function cropDim(){ const im=CROP.img, r=CROP.rot%2; const w=r?im.naturalHeight:im.naturalWidth, h=r?im.naturalWidth:im.naturalHeight, N=cropN(), min=Math.max(N/w,N/h); return {w,h,N,s:min*CROP.z}; }
+function cropClamp(){ const {w,h,N,s}=cropDim(); const mx=Math.max(0,(w*s-N)/2), my=Math.max(0,(h*s-N)/2); CROP.x=Math.min(mx,Math.max(-mx,CROP.x)); CROP.y=Math.min(my,Math.max(-my,CROP.y)); }
+function cropPintar(g,N,k=1,mascara=true){ const im=CROP.img; if(!im) return; const {s}=cropDim();
+  g.save(); g.fillStyle="#fff"; g.fillRect(0,0,N*k,N*k); g.translate((N/2+CROP.x)*k,(N/2+CROP.y)*k); g.rotate(CROP.rot*Math.PI/2); g.scale(s*k,s*k);
+  g.drawImage(im,-im.naturalWidth/2,-im.naturalHeight/2); g.restore();
+  if(mascara){ g.save(); g.fillStyle="rgba(10,10,30,.55)"; g.beginPath(); g.rect(0,0,N,N); g.arc(N/2,N/2,N/2-2,0,2*Math.PI); g.fill("evenodd");
+    g.strokeStyle="#fff"; g.lineWidth=3; g.beginPath(); g.arc(N/2,N/2,N/2-2,0,2*Math.PI); g.stroke(); g.restore(); } }
+function cropDraw(){ const c=$("#cropCv"); cropClamp(); cropPintar(c.getContext("2d"),c.width); }
+async function abrirRecorte(src,pid,tmp){
+  const im=new Image(); im.src=src;
+  try{ await im.decode(); }catch(e){ console.error(e); if(tmp) URL.revokeObjectURL(src); toast("No se pudo leer esa imagen. Prueba con una foto JPG o PNG."); return; }
+  Object.assign(CROP,{img:im,src,tmp:!!tmp,pid,z:1,x:0,y:0,rot:0}); CROP.pts.clear(); $("#cropZoom").value=1;
+  $("#cropDlg").hidden=false; document.body.style.overflow="hidden"; cropDraw(); $("#cropOk").focus(); }
+function cerrarRecorte(){ $("#cropDlg").hidden=true; document.body.style.overflow=""; if(CROP.tmp&&CROP.src) URL.revokeObjectURL(CROP.src); CROP.img=null; CROP.src=""; }
+async function guardarRecorte(){ if(!CROP.img||!CROP.pid) return; const n=256, c=document.createElement("canvas"); c.width=c.height=n;
+  cropPintar(c.getContext("2d"),cropN(),n/cropN(),false);
+  let url=c.toDataURL("image/jpeg",0.85); if(url.length>75000) url=c.toDataURL("image/jpeg",0.6);
+  const pid=CROP.pid; cerrarRecorte(); await run(()=>F.updateDoc(dref("jugadores",pid),{foto:url}),"Foto guardada"); }
+(function(){ const c=$("#cropCv"); if(!c) return; const pos=e=>{ const r=c.getBoundingClientRect(), k=c.width/r.width; return [(e.clientX-r.left)*k,(e.clientY-r.top)*k]; };
+  const zoom=z=>{ CROP.z=Math.min(4,Math.max(1,z)); $("#cropZoom").value=CROP.z; cropDraw(); };
+  c.addEventListener("pointerdown",e=>{ if(!CROP.img) return; c.setPointerCapture(e.pointerId); CROP.pts.set(e.pointerId,pos(e));
+    if(CROP.pts.size===2){ const [a,b]=[...CROP.pts.values()]; CROP.d0=Math.hypot(a[0]-b[0],a[1]-b[1])||1; CROP.z0=CROP.z; } });
+  c.addEventListener("pointermove",e=>{ const ant=CROP.pts.get(e.pointerId); if(!ant) return; const p=pos(e); CROP.pts.set(e.pointerId,p);
+    if(CROP.pts.size===1){ CROP.x+=p[0]-ant[0]; CROP.y+=p[1]-ant[1]; cropDraw(); }
+    else if(CROP.pts.size===2){ const [a,b]=[...CROP.pts.values()]; zoom(CROP.z0*Math.hypot(a[0]-b[0],a[1]-b[1])/CROP.d0); } });
+  const fin=e=>{ CROP.pts.delete(e.pointerId); }; c.addEventListener("pointerup",fin); c.addEventListener("pointercancel",fin);
+  c.addEventListener("wheel",e=>{ if(!CROP.img) return; e.preventDefault(); zoom(CROP.z*(e.deltaY<0?1.08:1/1.08)); },{passive:false});
+  $("#cropZoom").addEventListener("input",e=>zoom(+e.target.value));
+  $("#cropRot").addEventListener("click",()=>{ CROP.rot=(CROP.rot+1)%4; cropDraw(); });
+  $("#cropCancel").addEventListener("click",cerrarRecorte);
+  $("#cropOk").addEventListener("click",guardarRecorte);
+  document.addEventListener("keydown",e=>{ if(e.key==="Escape"&&!$("#cropDlg").hidden) cerrarRecorte(); });
+})();
 // Fantasy: historial por jornadas y mercado de precios
 function historialFantasy(){
   const js=(S.fanJornadas||[]).filter(j=>j.cerrada).sort((a,b)=>(a.fecha||"").localeCompare(b.fecha||""));
@@ -1978,6 +2007,8 @@ function handleTanda2(t,d){
   if(d.ficha){ abrirFicha(d.ficha); return true; }
   if(d.apodosave){ guardarApodo(d.apodosave, $("#fichaApodo")?.value); return true; }
   if(t.id==="perfilGuardar"){ guardarApodo(myPlayer()?.id, $("#perfilApodo").value); $("#perfilApodo").blur(); return true; }
+  if(t.id==="perfilAjustar"){ const me=myPlayer(); if(fotoOk(me)) abrirRecorte(me.foto,me.id); return true; }
+  if(d.fotoajustar){ const p=playerById(d.fotoajustar); if(fotoOk(p)) abrirRecorte(p.foto,p.id); return true; }
   if(t.id==="perfilQuitarFoto"){ const me=myPlayer(); if(me) armed(t,"¿Quitar la foto? Pulsa otra vez",()=>run(()=>F.updateDoc(dref("jugadores",me.id),{foto:""}),"Foto quitada")); return true; }
   if(t.id==="fanMercado"){ S.verMercado=!S.verMercado; renderFantasy(); return true; }
   if(t.id==="fanTarjeta"){ tarjetaFantasy(); return true; }

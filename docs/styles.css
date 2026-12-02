@@ -388,3 +388,10 @@ input[type="color"]{width:100%;height:42px;padding:2px;border:1px solid var(--li
 .av.foto img{width:100%;height:100%;object-fit:cover;display:block}
 .apodo{font-weight:600;color:var(--orange);font-style:italic}
 #perfilTop{margin-bottom:6px}
+.crop{position:fixed;inset:0;z-index:200;background:rgba(5,5,20,.72);display:grid;place-items:center;padding:14px}
+.crop[hidden]{display:none}
+.crop-box{background:var(--surface);color:var(--ink);border-radius:18px;padding:16px;width:min(420px,100%);max-height:100%;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.4)}
+.crop-box h3{margin:0 0 4px}
+#cropCv{display:block;width:100%;height:auto;aspect-ratio:1;border-radius:12px;margin:10px 0;touch-action:none;cursor:grab;background:#000}
+#cropCv:active{cursor:grabbing}
+.crop-zoom input{width:100%}

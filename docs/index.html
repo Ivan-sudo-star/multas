@@ -302,7 +302,7 @@
     <div class="ficha-h" id="perfilTop"></div>
     <label class="f">Foto de perfil<input type="file" id="perfilFoto" accept="image/*"></label>
     <label class="f">Apodo (opcional)<input type="text" id="perfilApodo" maxlength="20" placeholder="Ej.: El Mago"></label>
-    <div class="row"><button type="button" class="btn small" id="perfilGuardar">💾 Guardar apodo</button><button type="button" class="btn small ghost" id="perfilQuitarFoto" hidden>🗑 Quitar foto</button></div>
+    <div class="row"><button type="button" class="btn small" id="perfilGuardar">💾 Guardar apodo</button><button type="button" class="btn small ghost" id="perfilAjustar" hidden>✏️ Ajustar foto</button><button type="button" class="btn small ghost" id="perfilQuitarFoto" hidden>🗑 Quitar foto</button></div>
     <span class="note">Tu nombre real no cambia: el apodo sale al lado, entre comillas.</span>
   </div>
 
@@ -480,5 +480,11 @@
 
 <script src="firebase-config.js"></script>
 <script type="module" src="app.js"></script>
+<div id="cropDlg" class="crop" hidden role="dialog" aria-modal="true" aria-labelledby="cropT"><div class="crop-box">
+  <h3 id="cropT">✂️ Ajusta la foto</h3><p class="note">Arrastra para moverla. Acerca o aleja con la barra o con dos dedos.</p>
+  <canvas id="cropCv" width="600" height="600" aria-label="Vista previa de la foto"></canvas>
+  <label class="f crop-zoom">🔍 Zoom<input type="range" id="cropZoom" min="1" max="4" step="0.01" value="1"></label>
+  <div class="row"><button type="button" class="btn small ghost" id="cropRot">↻ Girar</button><span style="flex:1"></span><button type="button" class="btn small ghost" id="cropCancel">Cancelar</button><button type="button" class="btn" id="cropOk">💾 Guardar foto</button></div>
+</div></div>
 </body>
 </html>
