@@ -1,6 +1,6 @@
 {
  "fuente": "FBCV · Senior Masculino Autonómico · Fase regular, grupo C · equipo 11184",
- "copiado": "2026-11-20",
+ "copiado": "2026-12-02",
  "rivales": {
   "11937": {
    "nombre": "CB TORREVIEJA SENIOR MASC. A",
@@ -45,6 +45,10 @@
     {
      "nombre": "K. S.",
      "dorsal": "34"
+    },
+    {
+     "nombre": "DANYLO KAZANTSEV",
+     "dorsal": ""
     }
    ]
   },
@@ -187,6 +191,10 @@
     {
      "nombre": "PEDRO VERA",
      "dorsal": "23"
+    },
+    {
+     "nombre": "FACUNDO ALEJANDRO GASSER",
+     "dorsal": ""
     }
    ]
   },
